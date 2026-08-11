@@ -1,0 +1,140 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:6.0
+    container_name: projecthub-mongodb
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - projecthub-network
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.0-alpine
+    container_name: projecthub-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - projecthub-network
+    restart: unless-stopped
+
+  express-backend:
+    build:
+      context: ./express-backend
+      dockerfile: Dockerfile
+    container_name: projecthub-express-backend
+    environment:
+      - PORT=5000
+      - NODE_ENV=development
+      - MONGO_URI=mongodb://mongodb:27017/projecthub
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=supersecretjwtsecretkey12345!
+      - JWT_REFRESH_SECRET=supersecretjwtrefreshsecretkey67890!
+      - JWT_EXPIRES_IN=15m
+      - JWT_REFRESH_EXPIRES_IN=7d
+      - GOOGLE_CLIENT_ID=mock-google-client-id
+      - GOOGLE_CLIENT_SECRET=mock-google-client-secret
+      - GEMINI_API_KEY=mock-gemini-api-key
+      - CLOUDINARY_CLOUD_NAME=mock-cloudinary-cloud-name
+      - CLOUDINARY_API_KEY=mock-cloudinary-api-key
+      - CLOUDINARY_API_SECRET=mock-cloudinary-api-secret
+      - SMTP_HOST=smtp.mailtrap.io
+      - SMTP_PORT=2525
+      - SMTP_USER=mock-smtp-user
+      - SMTP_PASS=mock-smtp-pass
+      - CLIENT_URL=http://localhost
+      - SERVER_URL=http://localhost/api/v1
+    depends_on:
+      - mongodb
+      - redis
+    networks:
+      - projecthub-network
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:5000/api/v1/health').then(r => r.status === 200 ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  fastapi-backend:
+    build:
+      context: ./fastapi-backend
+      dockerfile: Dockerfile
+    container_name: projecthub-fastapi-backend
+    environment:
+      - UVICORN_PORT=8000
+      - ENVIRONMENT=production
+      - MONGO_URI=mongodb://mongodb:27017/projecthub
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=supersecretjwtsecretkey12345!
+      - JWT_REFRESH_SECRET=supersecretjwtrefreshsecretkey67890!
+      - JWT_EXPIRES_IN=15m
+      - JWT_REFRESH_EXPIRES_IN=7d
+      - GOOGLE_CLIENT_ID=mock-google-client-id
+      - GOOGLE_CLIENT_SECRET=mock-google-client-secret
+      - GEMINI_API_KEY=mock-gemini-api-key
+      - CLOUDINARY_CLOUD_NAME=mock-cloudinary-cloud-name
+      - CLOUDINARY_API_KEY=mock-cloudinary-api-key
+      - CLOUDINARY_API_SECRET=mock-cloudinary-api-secret
+      - SMTP_HOST=smtp.mailtrap.io
+      - SMTP_PORT=2525
+      - SMTP_USER=mock-smtp-user
+      - SMTP_PASS=mock-smtp-pass
+      - CLIENT_URL=http://localhost
+      - FASTAPI_SERVER_URL=http://localhost/api/v1
+    depends_on:
+      - mongodb
+      - redis
+    networks:
+      - projecthub-network
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: projecthub-frontend
+    environment:
+      - VITE_API_URL=http://localhost/api/v1
+      - VITE_SOCKET_URL=http://localhost
+      - VITE_GOOGLE_CLIENT_ID=mock-google-client-id
+    depends_on:
+      - express-backend
+    networks:
+      - projecthub-network
+    restart: unless-stopped
+
+  nginx:
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+    container_name: projecthub-nginx
+    ports:
+      - "80:80"
+    depends_on:
+      - express-backend
+      - fastapi-backend
+      - frontend
+    networks:
+      - projecthub-network
+    restart: unless-stopped
+
+networks:
+  projecthub-network:
+    driver: bridge
+
+volumes:
+  mongodb_data:
+  redis_data:

@@ -1,0 +1,10 @@
+# Handle line endings automatically for files detected as text
+# and force all text files to have LF line endings upon checkout.
+* text=auto eol=lf
+
+# Force bash scripts or unix scripts to always be LF
+*.sh text eol=lf
+
+# Keep batch files as CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf

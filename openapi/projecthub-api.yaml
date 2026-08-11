@@ -1,0 +1,1698 @@
+openapi: 3.1.0
+info:
+  title: ProjectHub API Specification
+  description: API contract for the ProjectHub dual-backend architecture. Express and FastAPI must conform identically to this specification.
+  version: 1.0.0
+servers:
+  - url: /api/v1
+    description: Base URL for version 1 of the API
+paths:
+  /health:
+    get:
+      summary: Health Check Endpoint
+      description: Check the status of the backend service. Identical schema on both Express and FastAPI.
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Service is healthy."
+                  data:
+                    type: object
+                    required: [service, status, uptime, timestamp]
+                    properties:
+                      service:
+                        type: string
+                        enum: [express, fastapi]
+                        example: express
+                      status:
+                        type: string
+                        example: ok
+                      uptime:
+                        type: number
+                        example: 120.45
+                      timestamp:
+                        type: string
+                        format: date-time
+                        example: "2026-08-01T14:44:00Z"
+
+  /auth/register:
+    post:
+      summary: User Registration
+      description: Register a new user native account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, displayName, email, password]
+              properties:
+                username:
+                  type: string
+                  minLength: 3
+                  maxLength: 30
+                  pattern: '^[a-zA-Z0-9_]+$'
+                  example: janesmith
+                displayName:
+                  type: string
+                  minLength: 2
+                  maxLength: 50
+                  example: Jane Smith
+                email:
+                  type: string
+                  format: email
+                  example: jane.smith@example.com
+                password:
+                  type: string
+                  minLength: 8
+                  example: SuperSecure123!
+      responses:
+        '201':
+          description: User registered successfully. Email verification sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSuccessResponse'
+        '400':
+          description: Validation failure or user already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureResponse'
+
+  /auth/login:
+    post:
+      summary: User Login
+      description: Authenticate user using email/password. Returns accessToken in body and sets refreshToken as HTTP-only cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: jane.smith@example.com
+                password:
+                  type: string
+                  example: SuperSecure123!
+      responses:
+        '200':
+          description: User authenticated successfully.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                description: HTTP-only secure cookie containing refreshToken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSuccessResponse'
+        '400':
+          description: Validation or authentication credentials error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureResponse'
+        '401':
+          description: Invalid email or password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureResponse'
+
+  /auth/logout:
+    post:
+      summary: User Logout
+      description: Revoke the current refresh token and clear HTTP-only refresh token cookie.
+      responses:
+        '200':
+          description: Logout successful
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Logged out successfully."
+                  data:
+                    type: object
+                    example: {}
+
+  /auth/refresh:
+    post:
+      summary: Refresh Access Token
+      description: Request a new access token using the HTTP-only refresh token cookie. Rotates the refresh token.
+      responses:
+        '200':
+          description: Access token refreshed successfully.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                description: HTTP-only secure cookie containing rotated refreshToken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSuccessResponse'
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureResponse'
+
+  /auth/google:
+    post:
+      summary: Google OAuth Login/Register
+      description: Exchange a Google credential ID token for an application access and refresh token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  description: Google ID token
+                  example: eyJhbGciOiJSUzI1NiIsImtpZCI6IjFhMmIzY...
+      responses:
+        '200':
+          description: Google authentication successful
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                description: HTTP-only secure cookie containing refreshToken
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSuccessResponse'
+        '400':
+          description: Invalid Google token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureResponse'
+
+  /auth/verify-email:
+    post:
+      summary: Verify User Email
+      description: Complete email verification using token received via email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  example: abc123verifytoken
+      responses:
+        '200':
+          description: Email verified successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Email verified successfully."
+                  data:
+                    type: object
+                    example: {}
+        '400':
+          description: Invalid or expired verification token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureResponse'
+
+  /auth/forgot-password:
+    post:
+      summary: Forgot Password
+      description: Request a password reset link to be sent to user's email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: jane.smith@example.com
+      responses:
+        '200':
+          description: Password reset link sent if email exists
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "If email exists, a password reset link has been sent."
+                  data:
+                    type: object
+                    example: {}
+
+  /auth/reset-password:
+    post:
+      summary: Reset Password
+      description: Complete password reset using the token from the reset link and the new password.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token:
+                  type: string
+                  example: resettoken123xyz
+                password:
+                  type: string
+                  minLength: 8
+                  example: NewSuperSecurePassword456!
+      responses:
+        '200':
+          description: Password reset successful
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Password reset successful."
+                  data:
+                    type: object
+                    example: {}
+        '400':
+          description: Invalid or expired password reset token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureResponse'
+
+  /auth/change-password:
+    post:
+      summary: Change Password (Authenticated)
+      description: Change the password of the currently authenticated user.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword:
+                  type: string
+                  example: OldPassword123!
+                newPassword:
+                  type: string
+                  minLength: 8
+                  example: NewSecurePassword789!
+      responses:
+        '200':
+          description: Password updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Password updated successfully."
+                  data:
+                    type: object
+                    example: {}
+        '400':
+          description: Validation error or current password incorrect
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureResponse'
+
+  /auth/me:
+    get:
+      summary: Get Current User Session
+      description: Get details of the currently logged-in user.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: User profile fetched successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "User session details retrieved."
+                  data:
+                    type: object
+                    required: [user]
+                    properties:
+                      user:
+                        $ref: '#/components/schemas/UserResponse'
+        '401':
+          description: Unauthorized / session invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureResponse'
+
+  /projects:
+    get:
+      summary: List Projects
+      description: Retrieve paginated list of projects with state, tag, search, and sort filters.
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+        - name: state
+          in: query
+          schema:
+            type: string
+        - name: tag
+          in: query
+          schema:
+            type: string
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Projects retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Projects retrieved successfully."
+                  data:
+                    type: object
+                    required: [projects, pagination]
+                    properties:
+                      projects:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ProjectResponse'
+                      pagination:
+                        type: object
+
+    post:
+      summary: Create Project
+      description: Create a new project entity.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, summary, category]
+              properties:
+                title:
+                  type: string
+                  example: "ProjectHub Core Platform"
+                summary:
+                  type: string
+                  example: "A living project platform where projects branch, grow, and interact."
+                description:
+                  type: string
+                category:
+                  type: string
+                  example: "Developer Tools"
+                tags:
+                  type: array
+                  items:
+                    type: string
+                  example: ["Node.js", "FastAPI", "React", "Three.js"]
+                state:
+                  type: string
+                  default: "Building"
+                githubUrl:
+                  type: string
+                demoUrl:
+                  type: string
+      responses:
+        '201':
+          description: Project created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Project created successfully."
+                  data:
+                    type: object
+                    required: [project]
+                    properties:
+                      project:
+                        $ref: '#/components/schemas/ProjectResponse'
+
+  /projects/{slug}:
+    get:
+      summary: Get Project by Slug
+      description: Retrieve details of a project by its unique slug.
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Project details retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Project details retrieved."
+                  data:
+                    type: object
+                    required: [project]
+                    properties:
+                      project:
+                        $ref: '#/components/schemas/ProjectResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureResponse'
+
+  /projects/{slug}/follow:
+    post:
+      summary: Toggle Follow Project
+      description: Follow or unfollow a project entity.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Follow state toggled
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Project follow status updated."
+                  data:
+                    type: object
+                    required: [isFollowing]
+                    properties:
+                      isFollowing:
+                        type: boolean
+
+  /projects/{slug}/bookmark:
+    post:
+      summary: Toggle Bookmark Project
+      description: Bookmark or remove bookmark for a project entity.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Bookmark state toggled
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Project bookmark status updated."
+                  data:
+                    type: object
+                    required: [isBookmarked]
+                    properties:
+                      isBookmarked:
+                        type: boolean
+
+  /projects/{slug}/comments:
+    get:
+      summary: List Project Comments
+      description: Get comments for a project entity.
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Comments retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Comments retrieved."
+                  data:
+                    type: object
+                    required: [comments]
+                    properties:
+                      comments:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/CommentResponse'
+
+    post:
+      summary: Add Comment
+      description: Post a comment on a project.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content:
+                  type: string
+                  example: "Great architecture! Love the dual backend design."
+      responses:
+        '201':
+          description: Comment created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Comment posted."
+                  data:
+                    type: object
+                    required: [comment]
+                    properties:
+                      comment:
+                        $ref: '#/components/schemas/CommentResponse'
+
+  /notifications:
+    get:
+      summary: List Notifications
+      description: Retrieve notifications for the authenticated user.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Notifications retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Notifications retrieved."
+                  data:
+                    type: object
+                    required: [notifications, unreadCount]
+                    properties:
+                      notifications:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/NotificationResponse'
+                      unreadCount:
+                        type: integer
+
+  /users/{username}:
+    get:
+      summary: Get User Profile by Username
+      description: Retrieve public developer profile details and portfolios.
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: User profile details retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    required: [user, projects]
+                    properties:
+                      user:
+                        $ref: '#/components/schemas/UserResponse'
+                      projects:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ProjectResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureResponse'
+
+  /users/me:
+    put:
+      summary: Update Profile (Authenticated)
+      description: Update profile details like bio, headline, skills, and interests.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                headline:
+                  type: string
+                bio:
+                  type: string
+                skills:
+                  type: array
+                  items:
+                    type: string
+                interests:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: User profile updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    required: [user]
+                    properties:
+                      user:
+                        $ref: '#/components/schemas/UserResponse'
+
+  /projects/{slug}/collaborators/invite:
+    post:
+      summary: Invite Collaborator
+      description: Project owner invites another developer to collaborate.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              properties:
+                username:
+                  type: string
+      responses:
+        '200':
+          description: Invitation sent
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message]
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /projects/{slug}/collaborators/join:
+    post:
+      summary: Request to Join Project
+      description: Developer requests to join project as collaborator.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Collaboration request sent
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message]
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /projects/{slug}/collaborators/{requestId}/status:
+    patch:
+      summary: Process Collaboration Request
+      description: Accept or decline a collaboration invitation/request.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [Accepted, Declined]
+      responses:
+        '200':
+          description: Request processed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message]
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /search:
+    get:
+      summary: Unified Search
+      description: Search across projects, users, and tags.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Search results retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message, data]
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    required: [projects, users]
+                    properties:
+                      projects:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ProjectResponse'
+                      users:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/UserResponse'
+
+  /ai/summarize/{slug}:
+    post:
+      summary: AI Project Summary
+      description: Generate an AI-powered narrative summary for a project using Gemini.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: AI summary generated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      summary:
+                        type: string
+                      cached:
+                        type: boolean
+
+  /ai/analyze/{slug}:
+    post:
+      summary: AI Architecture Analysis
+      description: Analyze project tech stack and suggest architectural improvements.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Architecture analysis returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      analysis:
+                        type: string
+
+  /ai/mentor:
+    post:
+      summary: AI Mentor Chat
+      description: Ask a question to the AI mentor about your project or tech decisions.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question:
+                  type: string
+                projectSlug:
+                  type: string
+      responses:
+        '200':
+          description: AI mentor response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      answer:
+                        type: string
+
+  /ai/recommend-stack:
+    post:
+      summary: AI Stack Recommendation
+      description: Get Gemini-powered tech stack recommendations based on project requirements.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [description, category]
+              properties:
+                description:
+                  type: string
+                category:
+                  type: string
+      responses:
+        '200':
+          description: Stack recommendation returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      recommendation:
+                        type: string
+
+  /analytics/projects/{slug}:
+    get:
+      summary: Project Analytics
+      description: Get engagement analytics for a project (views, followers, comment count).
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Analytics data returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      views:
+                        type: integer
+                      followers:
+                        type: integer
+                      comments:
+                        type: integer
+                      bookmarks:
+                        type: integer
+                      updatesCount:
+                        type: integer
+
+  /projects/{slug}/github/sync:
+    post:
+      summary: Sync GitHub Repository
+      description: Trigger manual sync of repository details, commit history, and active PRs.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: GitHub stats synced successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+  /projects/{slug}/github/stats:
+    get:
+      summary: Get GitHub Repository Stats
+      description: Retrieve synced repository statistics, commits, and PRs.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: GitHub stats retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      repoName:
+                        type: string
+                      stars:
+                        type: integer
+                      forks:
+                        type: integer
+                      openIssues:
+                        type: integer
+                      recentCommits:
+                        type: array
+                        items:
+                          type: object
+                      recentPRs:
+                        type: array
+                        items:
+                          type: object
+
+  /projects/{slug}/roadmap:
+    get:
+      summary: List Roadmap Items
+      description: Retrieve Gantt/Roadmap timeline tasks for the project.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Roadmap items retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      roadmap:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/RoadmapItem'
+    post:
+      summary: Create Roadmap Item
+      description: Add a new task/milestone to the project roadmap timeline.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, startDate, endDate]
+              properties:
+                title:
+                  type: string
+                startDate:
+                  type: string
+                endDate:
+                  type: string
+                status:
+                  type: string
+                  enum: [Todo, InProgress, Completed]
+      responses:
+        '201':
+          description: Roadmap item created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      item:
+                        $ref: '#/components/schemas/RoadmapItem'
+
+  /projects/{slug}/roadmap/{itemId}:
+    put:
+      summary: Update Roadmap Item
+      description: Update roadmap task details, date range, or completion status.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                startDate:
+                  type: string
+                endDate:
+                  type: string
+                status:
+                  type: string
+                  enum: [Todo, InProgress, Completed]
+      responses:
+        '200':
+          description: Roadmap item updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      item:
+                        $ref: '#/components/schemas/RoadmapItem'
+
+  /recruiter/search:
+    get:
+      summary: Search Developers (Recruiters)
+      description: Search and filter developers by skills, sorted by reputation score.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: skills
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Comma-separated skills list
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+      responses:
+        '200':
+          description: Developer profiles retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      users:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/UserResponse'
+
+  /users/{username}/reputation:
+    get:
+      summary: Get User Reputation Stats
+      description: Get detailed reputation score decomposition and badge details.
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Reputation stats retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      reputationScore:
+                        type: integer
+                      rank:
+                        type: string
+                      badge:
+                        type: string
+                      details:
+                        type: object
+
+  /admin/stats:
+    get:
+      summary: Admin Dashboard General Stats
+      description: Retrieve high-level stats across all system collections (Admin only).
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: System stats retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      totalUsers:
+                        type: integer
+                      totalProjects:
+                        type: integer
+                      activeTimelines:
+                        type: integer
+                      flaggedProjects:
+                        type: integer
+
+  /admin/projects/{slug}/moderation:
+    patch:
+      summary: Moderate Project (Admin only)
+      description: Archive, flag or restore projects for moderation.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [Flag, Archive, Restore]
+      responses:
+        '200':
+          description: Project moderated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    AuthSuccessResponse:
+      type: object
+      required: [success, message, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: "Authentication successful."
+        data:
+          type: object
+          required: [accessToken, user]
+          properties:
+            accessToken:
+              type: string
+              example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+            user:
+              $ref: '#/components/schemas/UserResponse'
+
+    UserResponse:
+      type: object
+      required: [id, username, displayName, email, avatar, banner, bio, headline, skills, interests, roles, verified, emailVerified, googleAccount, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          example: 60d21b4667d0d8992e610c85
+        username:
+          type: string
+          example: janesmith
+        displayName:
+          type: string
+          example: Jane Smith
+        email:
+          type: string
+          example: jane.smith@example.com
+        avatar:
+          type: string
+          nullable: true
+          example: https://res.cloudinary.com/demo/image/upload/avatar.jpg
+        banner:
+          type: string
+          nullable: true
+          example: https://res.cloudinary.com/demo/image/upload/banner.jpg
+        bio:
+          type: string
+          nullable: true
+          example: "Senior Node/FastAPI dev building something unique."
+        headline:
+          type: string
+          nullable: true
+          example: "Lead Systems Architect"
+        skills:
+          type: array
+          items:
+            type: string
+          example: ["Node.js", "React", "FastAPI", "MongoDB"]
+        interests:
+          type: array
+          items:
+            type: string
+          example: ["AI", "Open Source", "System Design"]
+        roles:
+          type: array
+          items:
+            type: string
+          example: ["User"]
+        verified:
+          type: boolean
+          example: false
+        emailVerified:
+          type: boolean
+          example: false
+        googleAccount:
+          type: boolean
+          example: false
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-01T14:44:00.000Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-01T14:44:00.000Z"
+
+    FailureResponse:
+      type: object
+      required: [success, message, errors]
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: "An error occurred."
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                example: email
+              message:
+                type: string
+                example: "Invalid email format."
+
+    ProjectResponse:
+      type: object
+      required: [id, title, slug, summary, category, state, owner, tags, milestones, viewsCount, likesCount, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          example: 60d21b4667d0d8992e610c85
+        title:
+          type: string
+          example: "ProjectHub Core Platform"
+        slug:
+          type: string
+          example: "projecthub-core-platform"
+        summary:
+          type: string
+          example: "A living project platform where projects branch, grow, and interact."
+        description:
+          type: string
+        category:
+          type: string
+          example: "Developer Tools"
+        state:
+          type: string
+          example: "Building"
+        coverImage:
+          type: string
+          nullable: true
+        githubUrl:
+          type: string
+          nullable: true
+        demoUrl:
+          type: string
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+          example: ["Node.js", "FastAPI", "React", "Three.js"]
+        owner:
+          $ref: '#/components/schemas/UserResponse'
+        milestones:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              title:
+                type: string
+              description:
+                type: string
+              status:
+                type: string
+              dueDate:
+                type: string
+        viewsCount:
+          type: integer
+          example: 42
+        likesCount:
+          type: integer
+          example: 12
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CommentResponse:
+      type: object
+      required: [id, content, author, createdAt]
+      properties:
+        id:
+          type: string
+        content:
+          type: string
+        author:
+          $ref: '#/components/schemas/UserResponse'
+        createdAt:
+          type: string
+          format: date-time
+
+    NotificationResponse:
+      type: object
+      required: [id, type, title, message, isRead, createdAt]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+        title:
+          type: string
+        message:
+          type: string
+        isRead:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    RoadmapItem:
+      type: object
+      required: [id, title, startDate, endDate, status]
+      properties:
+        id:
+          type: string
+          example: "60d21b4667d0d8992e610c85"
+        title:
+          type: string
+          example: "Develop Phase 6 frontend layouts"
+        startDate:
+          type: string
+          format: date
+          example: "2026-08-01"
+        endDate:
+          type: string
+          format: date
+          example: "2026-08-15"
+        status:
+          type: string
+          enum: [Todo, InProgress, Completed]
+          example: "InProgress"
+
+
+
